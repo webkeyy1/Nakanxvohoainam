@@ -69,7 +69,8 @@
     .tab-btn.active { color: var(--blue); }
     .tab-btn.active::after {
       content: ""; position: absolute; left: 0; right: 0; bottom: -11px; height: 2px; background: var(--blue);
-    }    .panel {
+    }
+    .panel {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 16px; padding: 16px; margin-bottom: 14px;
     }
@@ -125,13 +126,44 @@
       display: none; white-space: pre-line; line-height: 1.5; word-break: break-word;
     }
     .alert-ok {
-      margin-top: 12px; padding: 11px 12px; border-radius: 11px; font-size: 13px;
-      background: rgba(34,197,94,.15); border: 1px solid rgba(34,197,94,.4); color: #86efac;
-      display: none; white-space: pre-line; line-height: 1.55; word-break: break-word;
+      margin-top: 12px; padding: 12px; border-radius: 12px; font-size: 13px;
+      background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.4); color: #86efac;
+      display: none; line-height: 1.5; word-break: break-word;
+    }
+    .bought-list {
+      margin-top: 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .bought-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #090d14; border: 1px dashed rgba(34,197,94,.45);
+      border-radius: 9px; padding: 7px 10px;
+    }
+    .bought-code {
+      font-family: monospace; color: #4ade80; font-weight: 700; font-size: 13px; word-break: break-all;
+    }
+    .btn-copy-mini {
+      background: var(--green); color: #052e16; border: none; border-radius: 7px;
+      padding: 5px 10px; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap;
     }
     .key-card {
-      background: var(--card2); border: 1px solid var(--border); border-radius: 12px;
-      padding: 11px; margin-bottom: 9px; font-size: 13px;
+      background: var(--card2); border: 1px solid var(--border); border-radius: 14px;
+      padding: 13px; margin-bottom: 11px; font-size: 13px;
+    }
+    .key-meta {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 4px;
+    }
+    .key-time {
+      font-size: 12px; color: var(--muted); margin-bottom: 8px;
+    }
+    .key-box-dashed {
+      font-family: monospace; background: #090d14; border: 1px dashed rgba(34,197,94,.5);
+      padding: 9px 11px; border-radius: 9px; margin-bottom: 10px;
+      word-break: break-all; color: #4ade80; font-weight: 700; font-size: 13px;
+    }
+    .btn-copy-full {
+      width: 100%; border: none; border-radius: 10px; padding: 10px;
+      background: #22c55e; color: #052e16; font-size: 13px; font-weight: 800; cursor: pointer;
     }
     .key-code {
       font-family: monospace; background: #090d14; padding: 7px 9px; border-radius: 8px;
@@ -147,7 +179,8 @@
       border-radius: 16px; padding: 18px;
     }
   </style>
-</head><body>
+</head>
+<body>
   <div class="container">
     <div class="topbar">
       <div class="brand">⚡ NAKAN SHOP</div>
@@ -293,7 +326,9 @@
       <div class="key-code" id="depositSyntax">NAKAN NAP</div>
       <button class="btn-sm" style="width:100%;margin-top:8px;" id="btnCloseDeposit">Đóng</button>
     </div>
-  </div>  <script type="module">
+  </div>
+
+  <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
     import {
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
@@ -347,14 +382,61 @@
       const un = (prof?.username || "").toLowerCase();
       return em === "nakan999@nakan.key" || em === "nakan999" || un === ROOT_ADMIN || prof?.isAdmin === true;
     };
+
     function showAlert(id, msg) {
       const el = $(id);
       if (!el) return;
-      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      if (!msg) {
+        el.style.display = "none";
+        el.innerHTML = "";
+        return;
+      }
       el.textContent = msg;
       el.style.display = "block";
     }
-    const formatKeysPerLine = (codes) => (codes || []).map(c => `• ${c}`).join("\n");
+
+    function renderBoughtKeysSuccess(boxId, titleText, codes) {
+      const el = $(boxId);
+      if (!el) return;
+      const rowsHtml = (codes || []).map((code, idx) => `
+        <div class="bought-row">
+          <span class="bought-code">${code}</span>
+          <button type="button" class="btn-copy-mini" data-copy="${code.replace(/"/g, "&quot;")}" data-idx="${idx}">Copy</button>
+        </div>
+      `).join("");
+      el.innerHTML = `
+        <div><strong>${titleText}</strong></div>
+        <div class="bought-list">${rowsHtml}</div>
+      `;
+      el.style.display = "block";
+      el.querySelectorAll(".btn-copy-mini").forEach(btn => {
+        btn.onclick = () => copyKeyText(btn.dataset.copy, btn, "Copy");
+      });
+    }
+
+    async function copyKeyText(text, btnEl, defaultLabel) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      if (btnEl) {
+        btnEl.textContent = "Đã Copy ✓";
+        setTimeout(() => { btnEl.textContent = defaultLabel; }, 1300);
+      }
+    }
+
+    function formatDateTime(ts) {
+      const d = ts && typeof ts.toDate === "function" ? ts.toDate() : (ts ? new Date(ts) : new Date());
+      if (Number.isNaN(d.getTime())) return "";
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+    }
 
     async function ensureUserProfile(user) {
       const ref = doc(db, COL.users, user.uid);
@@ -562,7 +644,7 @@
         renderStats();
         await loadProductsAndStock();
         await loadMyOrders();
-        showAlert(okId, `Mua thành công ${qty} key (${prod.name}):\n${formatKeysPerLine(boughtCodes)}`);
+        renderBoughtKeysSuccess(okId, `Mua thành công ${qty} key (${prod.name}):`, boughtCodes);
       } catch (err) {
         showAlert(errId, `Lỗi mua key: ${err.message}`);
       } finally {
@@ -570,26 +652,57 @@
         btn.disabled = false;
         btn.textContent = oldText;
       }
-    }    async function loadMyOrders() {
+    }
+
+    async function loadMyOrders() {
       if (!currentUser) return;
       const q = query(collection(db, COL.orders), where("uid", "==", currentUser.uid));
       const snap = await getDocs(q);
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => {
+        const ta = a.createdAt && typeof a.createdAt.toMillis === "function" ? a.createdAt.toMillis() : 0;
+        const tb = b.createdAt && typeof b.createdAt.toMillis === "function" ? b.createdAt.toMillis() : 0;
+        return tb - ta;
+      });
       if (!list.length) {
         $("myKeysList").textContent = "Chưa có key nào được mua.";
         $("historyList").textContent = "Chưa có lịch sử giao dịch.";
         return;
       }
-      $("myKeysList").innerHTML = list.map(o => `
+
+      const individualCards = [];
+      for (const o of list) {
+        const timeStr = formatDateTime(o.createdAt);
+        const keysArr = Array.isArray(o.keys) ? o.keys : [];
+        for (const code of keysArr) {
+          individualCards.push({
+            productName: o.productName || "Key",
+            timeStr,
+            code
+          });
+        }
+      }
+
+      $("myKeysList").innerHTML = individualCards.map((item, idx) => `
         <div class="key-card">
-          <div><strong>${o.productName}</strong> • SL: ${o.quantity} • ${fmtMoney(o.totalPrice)}</div>
-          <div class="key-code">${formatKeysPerLine(o.keys)}</div>
+          <div class="key-meta">
+            <strong>${item.productName} (x1)</strong>
+            <span class="c-green" style="font-weight:700;font-size:12px;">Khả dụng</span>
+          </div>
+          <div class="key-time">${item.timeStr}</div>
+          <div class="key-box-dashed">${item.code}</div>
+          <button type="button" class="btn-copy-full" data-copy="${item.code.replace(/"/g, "&quot;")}" id="copyCardBtn_${idx}">📋 Copy Key</button>
         </div>
       `).join("");
+
+      $("myKeysList").querySelectorAll(".btn-copy-full").forEach(btn => {
+        btn.onclick = () => copyKeyText(btn.dataset.copy, btn, "📋 Copy Key");
+      });
+
       $("historyList").innerHTML = list.map(o => `
         <div class="key-card">
           <div>Mua <strong>${o.quantity}x ${o.productName}</strong></div>
-          <div style="color:var(--muted);margin-top:4px;">Tổng trừ: ${fmtMoney(o.totalPrice)}</div>
+          <div style="color:var(--muted);margin-top:4px;">${formatDateTime(o.createdAt)} • Tổng trừ: ${fmtMoney(o.totalPrice)}</div>
         </div>
       `).join("");
     }
