@@ -58,6 +58,29 @@
       background: var(--card2); color: var(--text); border: 1px solid var(--border);
       border-radius: 10px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
     }
+    .bxh-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .bxh-title { font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+    .bxh-timer { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .bxh-list { display: flex; flex-direction: column; gap: 7px; }
+    .bxh-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--card2); border: 1px solid var(--border); border-radius: 11px;
+      padding: 9px 12px; font-size: 13px;
+    }
+    .bxh-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .bxh-rank {
+      width: 24px; height: 24px; border-radius: 7px; display: inline-flex;
+      align-items: center; justify-content: center; font-weight: 800; font-size: 12px;
+      background: rgba(56,189,248,.14); color: var(--blue); flex-shrink: 0;
+    }
+    .bxh-rank.top1 { background: rgba(245,158,11,.22); color: #fcd34d; }
+    .bxh-rank.top2 { background: rgba(148,163,184,.2); color: #e2e8f0; }
+    .bxh-rank.top3 { background: rgba(217,119,6,.2); color: #fdba74; }
+    .bxh-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bxh-amount { font-weight: 800; color: var(--green); white-space: nowrap; }
     .tabs {
       display: flex; gap: 14px; overflow-x: auto; border-bottom: 1px solid var(--border);
       padding-bottom: 10px; margin-bottom: 14px; scrollbar-width: none;
@@ -255,6 +278,16 @@
       </div>
     </div>
 
+    <div class="panel" id="weeklyBxhPanel" style="padding:14px 16px;margin-bottom:14px;">
+      <div class="bxh-header">
+        <div class="bxh-title">🏆 BXH Nạp Tuần &amp; CTV</div>
+        <div class="bxh-timer" id="bxhResetCountdown">Reset sau: --</div>
+      </div>
+      <div class="bxh-list" id="weeklyBxhList">
+        <div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH nạp tuần.</div>
+      </div>
+    </div>
+
     <div class="tabs">
       <button class="tab-btn active" data-tab="buy">⚡ Mua Key Mới</button>
       <button class="tab-btn" data-tab="mykeys">📋 Danh Sách Key Của Tôi</button>
@@ -439,6 +472,65 @@
       return em === "nakan999@nakan.key" || em === "nakan999" || un === ROOT_ADMIN || prof?.isAdmin === true;
     };
 
+    function getVnWeekKey(date = new Date()) {
+      const vn = new Date(date.getTime() + 7 * 3600 * 1000);
+      const temp = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()));
+      const dayNum = temp.getUTCDay() || 7;
+      temp.setUTCDate(temp.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(temp.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((temp - yearStart) / 86400000) + 1) / 7);
+      return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+    }
+
+    function updateBxhCountdown() {
+      const now = new Date();
+      const vn = new Date(now.getTime() + 7 * 3600 * 1000);
+      const day = vn.getUTCDay(); // CN=0, T2=1...
+      const daysUntilMon = day === 1 ? 7 : (8 - day) % 7;
+      const nextMonVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + daysUntilMon));
+      const diffMs = Math.max(0, nextMonVn.getTime() - vn.getTime());
+      const days = Math.floor(diffMs / 86400000);
+      const hours = Math.floor((diffMs % 86400000) / 3600000);
+      $("bxhResetCountdown").textContent = `Reset sau: ${days} ngày ${hours} giờ`;
+    }
+
+    async function loadWeeklyBxh() {
+      const box = $("weeklyBxhList");
+      if (!currentUser) {
+        box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH nạp tuần.</div>`;
+        return;
+      }
+      const weekKey = getVnWeekKey();
+      try {
+        const snap = await getDocs(collection(db, COL.users));
+        const rows = snap.docs
+          .map(d => d.data())
+          .filter(u => u.weeklyKey === weekKey && Number(u.weeklyDeposited || 0) > 0)
+          .sort((a, b) => Number(b.weeklyDeposited || 0) - Number(a.weeklyDeposited || 0))
+          .slice(0, 5);
+
+        if (!rows.length) {
+          box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Tuần này (${weekKey}) chưa có lượt nạp nào.</div>`;
+          return;
+        }
+        box.innerHTML = rows.map((u, idx) => {
+          const rankClass = idx === 0 ? "top1" : idx === 1 ? "top2" : idx === 2 ? "top3" : "";
+          const badge = u.isCtv ? ` <span class="badge badge-ctv">CTV</span>` : "";
+          return `
+            <div class="bxh-row">
+              <div class="bxh-left">
+                <span class="bxh-rank ${rankClass}">#${idx + 1}</span>
+                <span class="bxh-name">${u.username || "user"}</span>${badge}
+              </div>
+              <span class="bxh-amount">+${fmtMoney(u.weeklyDeposited)}</span>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        box.innerHTML = `<div style="color:#fca5a5;font-size:13px;">Không tải được BXH: ${err.message}</div>`;
+      }
+    }
+
     function showAlert(id, msg) {
       const el = $(id);
       if (!el) return;
@@ -493,6 +585,7 @@
       const snap = await getDoc(ref);
       const rawName = (user.email || "").split("@")[0].toLowerCase();
       const rootFlag = rawName === ROOT_ADMIN;
+      const curWeek = getVnWeekKey();
       if (!snap.exists()) {
         const initData = {
           uid: user.uid,
@@ -502,6 +595,8 @@
           totalSpent: 0,
           totalKeys: 0,
           totalDeposit: 0,
+          weeklyKey: curWeek,
+          weeklyDeposited: 0,
           isAdmin: rootFlag,
           isCtv: rootFlag,
           createdAt: serverTimestamp()
@@ -856,11 +951,23 @@
       if (snap.empty) { showAlert("admMsgBox", "Không tìm thấy user."); return; }
       const d = snap.docs[0];
       const u = d.data();
-      await updateDoc(d.ref, {
-        balance: Math.max(0, Number(u.balance || 0) + delta),
-        totalDeposit: delta > 0 ? Number(u.totalDeposit || 0) + delta : Number(u.totalDeposit || 0)
-      });
-      showAlert("admMsgBox", `Đã cập nhật ${fmtMoney(delta)} cho ${targetUser}.`);
+      const curWeek = getVnWeekKey();
+      const baseWeekly = u.weeklyKey === curWeek ? Number(u.weeklyDeposited || 0) : 0;
+      const payload = {
+        balance: Math.max(0, Number(u.balance || 0) + delta)
+      };
+      if (delta > 0) {
+        payload.totalDeposit = Number(u.totalDeposit || 0) + delta;
+        payload.weeklyKey = curWeek;
+        payload.weeklyDeposited = baseWeekly + delta;
+      }
+      await updateDoc(d.ref, payload);
+      if (currentUser && d.id === currentUser.uid) {
+        currentProfile = await ensureUserProfile(currentUser);
+        renderStats();
+      }
+      await loadWeeklyBxh();
+      showAlert("admMsgBox", `Đã cập nhật ${fmtMoney(delta)} cho ${targetUser} (tuần ${curWeek}).`);
     };
 
     $("btnAdmToggleCtv").onclick = async () => {
@@ -872,8 +979,12 @@
       const d = snap.docs[0];
       const next = !d.data().isCtv;
       await updateDoc(d.ref, { isCtv: next });
+      await loadWeeklyBxh();
       showAlert("admMsgBox", `Tài khoản ${targetUser}: CTV = ${next ? "BẬT" : "TẮT"}`);
     };
+
+    updateBxhCountdown();
+    setInterval(updateBxhCountdown, 60000);
 
     onAuthStateChanged(auth, async (user) => {
       currentUser = user;
@@ -885,6 +996,7 @@
         $("tabAdminBtn").classList.add("hidden");
         renderStats();
         await loadProductsAndStock();
+        await loadWeeklyBxh();
         return;
       }
       currentProfile = await ensureUserProfile(user);
@@ -898,6 +1010,7 @@
       renderStats();
       await loadProductsAndStock();
       await loadMyOrders();
+      await loadWeeklyBxh();
     });
   </script>
 </body>
