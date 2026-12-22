@@ -162,9 +162,7 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
       margin-bottom: 4px;
     }
-    .key-time {
-      font-size: 12px; color: var(--muted); margin-bottom: 8px;
-    }
+    .key-time { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
     .key-box-dashed {
       font-family: monospace; background: #090d14; border: 1px dashed rgba(34,197,94,.5);
       padding: 9px 11px; border-radius: 9px; margin-bottom: 10px;
@@ -188,7 +186,6 @@
       width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border);
       border-radius: 16px; padding: 18px;
     }
-    /* Modal Key Của Bạn khớp ảnh mẫu */
     .key-modal-backdrop {
       position: fixed; inset: 0; background: rgba(4, 7, 13, .82);
       backdrop-filter: blur(5px);
@@ -278,13 +275,13 @@
       </div>
     </div>
 
-    <div class="panel" id="weeklyBxhPanel" style="padding:14px 16px;margin-bottom:14px;">
+    <div class="panel" id="weeklyBalanceBxhPanel" style="padding:14px 16px;margin-bottom:14px;">
       <div class="bxh-header">
-        <div class="bxh-title">🏆 BXH Nạp Tuần &amp; CTV</div>
+        <div class="bxh-title">🏆 BXH Số Dư Tuần</div>
         <div class="bxh-timer" id="bxhResetCountdown">Reset sau: --</div>
       </div>
-      <div class="bxh-list" id="weeklyBxhList">
-        <div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH nạp tuần.</div>
+      <div class="bxh-list" id="weeklyBalanceBxhList">
+        <div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH số dư tuần.</div>
       </div>
     </div>
 
@@ -378,7 +375,7 @@
     </div>
   </div>
 
-  <!-- Modal Key Của Bạn (theo ảnh mẫu) -->
+  <!-- Modal Key Của Bạn -->
   <div class="key-modal-backdrop hidden" id="keyResultModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
     <div class="key-modal-box">
       <h3 class="key-modal-title" id="keyModalTitle">🎉 Key Của Bạn</h3>
@@ -482,7 +479,7 @@
       return `${temp.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
     }
 
-    function updateBxhCountdown() {
+    function updateWeeklyBxhCountdown() {
       const now = new Date();
       const vn = new Date(now.getTime() + 7 * 3600 * 1000);
       const day = vn.getUTCDay(); // CN=0, T2=1...
@@ -494,35 +491,52 @@
       $("bxhResetCountdown").textContent = `Reset sau: ${days} ngày ${hours} giờ`;
     }
 
-    async function loadWeeklyBxh() {
-      const box = $("weeklyBxhList");
+    async function loadWeeklyBalanceBxh() {
+      const box = $("weeklyBalanceBxhList");
       if (!currentUser) {
-        box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH nạp tuần.</div>`;
+        box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Đăng nhập để xem BXH số dư tuần.</div>`;
         return;
       }
       const weekKey = getVnWeekKey();
       try {
         const snap = await getDocs(collection(db, COL.users));
         const rows = snap.docs
-          .map(d => d.data())
-          .filter(u => u.weeklyKey === weekKey && Number(u.weeklyDeposited || 0) > 0)
-          .sort((a, b) => Number(b.weeklyDeposited || 0) - Number(a.weeklyDeposited || 0))
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .map((u) => {
+            const curBal = Number(u.balance || 0);
+            const hasWeekSnap = u.balanceWeekKey === weekKey;
+            const baseline = hasWeekSnap ? Number(u.weeklyStartBalance ?? curBal) : curBal;
+            const weeklyDelta = curBal - baseline;
+            return {
+              ...u,
+              displayBalance: curBal,
+              weeklyDelta
+            };
+          })
+          .filter((u) => u.displayBalance > 0)
+          .sort((a, b) => (b.displayBalance - a.displayBalance) || (b.weeklyDelta - a.weeklyDelta))
           .slice(0, 5);
 
         if (!rows.length) {
-          box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Tuần này (${weekKey}) chưa có lượt nạp nào.</div>`;
+          box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Tuần ${weekKey} chưa có tài khoản nào có số dư.</div>`;
           return;
         }
         box.innerHTML = rows.map((u, idx) => {
           const rankClass = idx === 0 ? "top1" : idx === 1 ? "top2" : idx === 2 ? "top3" : "";
           const badge = u.isCtv ? ` <span class="badge badge-ctv">CTV</span>` : "";
+          const deltaText = u.weeklyDelta === 0
+            ? "0đ tuần này"
+            : `${u.weeklyDelta > 0 ? "+" : ""}${fmtMoney(u.weeklyDelta)} tuần này`;
           return `
             <div class="bxh-row">
               <div class="bxh-left">
                 <span class="bxh-rank ${rankClass}">#${idx + 1}</span>
                 <span class="bxh-name">${u.username || "user"}</span>${badge}
               </div>
-              <span class="bxh-amount">+${fmtMoney(u.weeklyDeposited)}</span>
+              <div style="text-align:right;">
+                <div class="bxh-amount">${fmtMoney(u.displayBalance)}</div>
+                <div style="font-size:11px;color:var(--muted);">${deltaText}</div>
+              </div>
             </div>
           `;
         }).join("");
@@ -544,7 +558,8 @@
     }
 
     function openKeyResultModal(pkgName, codes) {
-      const list = Array.isArray(codes) ? codes.filter(Boolean) : [];
+      const list = Array.isArray(codes) ? codes.map((c) => String(c || "").trim()).filter(Boolean) : [];
+      if (!list.length) return;
       latestModalKeysText = list.join("\n");
       $("keyModalPkgName").textContent = pkgName || "Key";
       $("keyModalCodes").textContent = latestModalKeysText;
@@ -592,11 +607,11 @@
           username: rawName,
           email: user.email || "",
           balance: 0,
+          balanceWeekKey: curWeek,
+          weeklyStartBalance: 0,
           totalSpent: 0,
           totalKeys: 0,
           totalDeposit: 0,
-          weeklyKey: curWeek,
-          weeklyDeposited: 0,
           isAdmin: rootFlag,
           isCtv: rootFlag,
           createdAt: serverTimestamp()
@@ -605,10 +620,21 @@
         return initData;
       }
       const data = snap.data();
+      const updates = {};
       if (rootFlag && !data.isAdmin) {
-        await updateDoc(ref, { isAdmin: true, isCtv: true });
+        updates.isAdmin = true;
+        updates.isCtv = true;
         data.isAdmin = true;
         data.isCtv = true;
+      }
+      if (data.balanceWeekKey !== curWeek) {
+        updates.balanceWeekKey = curWeek;
+        updates.weeklyStartBalance = Number(data.balance || 0);
+        data.balanceWeekKey = curWeek;
+        data.weeklyStartBalance = Number(data.balance || 0);
+      }
+      if (Object.keys(updates).length) {
+        await updateDoc(ref, updates);
       }
       return data;
     }
@@ -751,10 +777,12 @@
           for (const item of candidates) {
             const kRef = doc(db, COL.keys, item.id);
             const kSnap = await tx.get(kRef);
-            if (!kSnap.exists() || kSnap.data().status !== "available") {
-              throw new Error("Key vừa có người khác mua, vui lòng bấm thử lại.");
+            const kData = kSnap.data();
+            const code = String(kData?.code || "").trim();
+            if (!kSnap.exists() || kData?.status !== "available" || !code) {
+              throw new Error("Key trong kho không hợp lệ hoặc vừa có người khác mua, vui lòng thử lại.");
             }
-            keySnaps.push({ ref: kRef, data: kSnap.data() });
+            keySnaps.push({ ref: kRef, code });
           }
 
           tx.update(userRef, {
@@ -770,9 +798,13 @@
               soldToUsername: uData.username || "",
               soldAt: serverTimestamp()
             });
-            boughtCodes.push(ks.data.code);
+            boughtCodes.push(ks.code);
           }
         });
+
+        if (boughtCodes.length !== qty) {
+          throw new Error("Không lấy đủ key thật từ kho.");
+        }
 
         await addDoc(collection(db, COL.orders), {
           uid: currentUser.uid,
@@ -789,6 +821,7 @@
         renderStats();
         await loadProductsAndStock();
         await loadMyOrders();
+        await loadWeeklyBalanceBxh();
         showAlert(okId, `Mua thành công ${qty} key (${prod.name}).`);
         openKeyResultModal(qty > 1 ? `${prod.name} (x${qty})` : prod.name, boughtCodes);
       } catch (err) {
@@ -952,21 +985,21 @@
       const d = snap.docs[0];
       const u = d.data();
       const curWeek = getVnWeekKey();
-      const baseWeekly = u.weeklyKey === curWeek ? Number(u.weeklyDeposited || 0) : 0;
+      const nextBalance = Math.max(0, Number(u.balance || 0) + delta);
       const payload = {
-        balance: Math.max(0, Number(u.balance || 0) + delta)
+        balance: nextBalance,
+        balanceWeekKey: curWeek,
+        weeklyStartBalance: u.balanceWeekKey === curWeek ? Number(u.weeklyStartBalance ?? u.balance ?? 0) : Number(u.balance || 0)
       };
       if (delta > 0) {
         payload.totalDeposit = Number(u.totalDeposit || 0) + delta;
-        payload.weeklyKey = curWeek;
-        payload.weeklyDeposited = baseWeekly + delta;
       }
       await updateDoc(d.ref, payload);
       if (currentUser && d.id === currentUser.uid) {
         currentProfile = await ensureUserProfile(currentUser);
         renderStats();
       }
-      await loadWeeklyBxh();
+      await loadWeeklyBalanceBxh();
       showAlert("admMsgBox", `Đã cập nhật ${fmtMoney(delta)} cho ${targetUser} (tuần ${curWeek}).`);
     };
 
@@ -979,12 +1012,12 @@
       const d = snap.docs[0];
       const next = !d.data().isCtv;
       await updateDoc(d.ref, { isCtv: next });
-      await loadWeeklyBxh();
+      await loadWeeklyBalanceBxh();
       showAlert("admMsgBox", `Tài khoản ${targetUser}: CTV = ${next ? "BẬT" : "TẮT"}`);
     };
 
-    updateBxhCountdown();
-    setInterval(updateBxhCountdown, 60000);
+    updateWeeklyBxhCountdown();
+    setInterval(updateWeeklyBxhCountdown, 60000);
 
     onAuthStateChanged(auth, async (user) => {
       currentUser = user;
@@ -996,7 +1029,7 @@
         $("tabAdminBtn").classList.add("hidden");
         renderStats();
         await loadProductsAndStock();
-        await loadWeeklyBxh();
+        await loadWeeklyBalanceBxh();
         return;
       }
       currentProfile = await ensureUserProfile(user);
@@ -1010,7 +1043,7 @@
       renderStats();
       await loadProductsAndStock();
       await loadMyOrders();
-      await loadWeeklyBxh();
+      await loadWeeklyBalanceBxh();
     });
   </script>
 </body>
