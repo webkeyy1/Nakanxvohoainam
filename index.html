@@ -29,12 +29,12 @@
     }
     .container { max-width: 540px; margin: 0 auto; padding: 14px; }
     .topbar {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       background: var(--card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
+      border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; flex-wrap: wrap;
     }
     .brand { font-weight: 800; font-size: 17px; color: var(--amber); display: flex; align-items: center; gap: 6px; }
-    .user-chip { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .user-chip { display: flex; align-items: center; gap: 6px; font-size: 13px; flex-wrap: wrap; }
     .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .badge-admin { background: rgba(239,68,68,.2); color: #fca5a5; border: 1px solid rgba(239,68,68,.4); }
     .badge-ctv { background: rgba(245,158,11,.2); color: #fcd34d; border: 1px solid rgba(245,158,11,.4); }
@@ -249,6 +249,7 @@
       <div class="user-chip" id="userTopInfo">
         <span id="topUsername">Chưa đăng nhập</span>
         <span id="topRoleBadge"></span>
+        <button class="btn-sm hidden" id="btnOpenChangePass">Đổi MK</button>
         <button class="btn-sm" id="btnAuthAction">Đăng nhập</button>
       </div>
     </div>
@@ -363,12 +364,13 @@
         <button class="btn-buy" id="btnAdmUploadKeys">Nạp Lên Kho</button>
 
         <hr style="border-color:var(--border);margin:16px 0;" />
-        <div class="sub-label">3. Cộng Tiền / Cấp Quyền CTV Thành Viên</div>
+        <div class="sub-label">3. Cộng Tiền / Xoá Số Dư / Cấp Quyền CTV Thành Viên</div>
         <input class="input-dark" id="admTargetUser" placeholder="Nhập username thành viên (VD: khach1)" />
         <input class="input-dark" id="admAddBalance" type="number" placeholder="Số tiền cộng/trừ (VD: 50000 hoặc -10000)" />
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-sm" style="flex:1;padding:11px;" id="btnAdmAddMoney">Cập Nhật Tiền</button>
           <button class="btn-sm" style="flex:1;padding:11px;" id="btnAdmToggleCtv">Bật/Tắt CTV</button>
+          <button class="btn-sm" style="flex:1;padding:11px;border-color:rgba(239,68,68,.5);color:#fca5a5;" id="btnAdmClearBalance">Xoá Số Dư</button>
         </div>
         <div class="alert-ok" id="admMsgBox"></div>
       </div>
@@ -385,6 +387,22 @@
         <button type="button" class="btn-modal-copy" id="btnModalCopyKey">📋 Copy Key</button>
         <button type="button" class="btn-modal-close" id="btnModalCloseKey">Đóng</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Đổi Mật Khẩu -->
+  <div class="modal-backdrop hidden" id="changePassModal">
+    <div class="modal-box">
+      <h3 style="margin:0 0 10px;">🔐 Đổi Mật Khẩu</h3>
+      <input class="input-dark" id="oldPasswordInput" type="password" placeholder="Mật khẩu hiện tại" />
+      <input class="input-dark" id="newPasswordInput" type="password" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)" />
+      <input class="input-dark" id="confirmPasswordInput" type="password" placeholder="Nhập lại mật khẩu mới" />
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button class="btn-buy" style="flex:1;padding:11px;" id="btnSubmitChangePass">Xác Nhận Đổi</button>
+        <button class="btn-sm" style="flex:1;" id="btnCloseChangePass">Đóng</button>
+      </div>
+      <div class="alert-err" id="changePassErrorBox"></div>
+      <div class="alert-ok" id="changePassSuccessBox"></div>
     </div>
   </div>
 
@@ -417,11 +435,12 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
     import {
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-      signOut, onAuthStateChanged
+      signOut, onAuthStateChanged, updatePassword,
+      EmailAuthProvider, reauthenticateWithCredential
     } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
     import {
       getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc,
-      query, where, runTransaction, serverTimestamp
+      query, where, runTransaction, writeBatch, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -458,6 +477,9 @@
 
     const $ = (id) => document.getElementById(id);
     const fmtMoney = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
+    const escHtml = (s) => String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const toAuthEmail = (u) => {
       const clean = String(u || "").trim().toLowerCase();
       return clean.includes("@") ? clean : `${clean}@nakan.key`;
@@ -482,7 +504,7 @@
     function updateWeeklyBxhCountdown() {
       const now = new Date();
       const vn = new Date(now.getTime() + 7 * 3600 * 1000);
-      const day = vn.getUTCDay(); // CN=0, T2=1...
+      const day = vn.getUTCDay();
       const daysUntilMon = day === 1 ? 7 : (8 - day) % 7;
       const nextMonVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + daysUntilMon));
       const diffMs = Math.max(0, nextMonVn.getTime() - vn.getTime());
@@ -506,19 +528,14 @@
             const curBal = Number(u.balance || 0);
             const hasWeekSnap = u.balanceWeekKey === weekKey;
             const baseline = hasWeekSnap ? Number(u.weeklyStartBalance ?? curBal) : curBal;
-            const weeklyDelta = curBal - baseline;
-            return {
-              ...u,
-              displayBalance: curBal,
-              weeklyDelta
-            };
+            return { ...u, displayBalance: curBal, weeklyDelta: curBal - baseline };
           })
           .filter((u) => u.displayBalance > 0)
           .sort((a, b) => (b.displayBalance - a.displayBalance) || (b.weeklyDelta - a.weeklyDelta))
           .slice(0, 5);
 
         if (!rows.length) {
-          box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Tuần ${weekKey} chưa có tài khoản nào có số dư.</div>`;
+          box.innerHTML = `<div style="color:var(--muted);font-size:13px;">Tuần ${escHtml(weekKey)} chưa có tài khoản nào có số dư.</div>`;
           return;
         }
         box.innerHTML = rows.map((u, idx) => {
@@ -531,17 +548,17 @@
             <div class="bxh-row">
               <div class="bxh-left">
                 <span class="bxh-rank ${rankClass}">#${idx + 1}</span>
-                <span class="bxh-name">${u.username || "user"}</span>${badge}
+                <span class="bxh-name">${escHtml(u.username || "user")}</span>${badge}
               </div>
               <div style="text-align:right;">
                 <div class="bxh-amount">${fmtMoney(u.displayBalance)}</div>
-                <div style="font-size:11px;color:var(--muted);">${deltaText}</div>
+                <div style="font-size:11px;color:var(--muted);">${escHtml(deltaText)}</div>
               </div>
             </div>
           `;
         }).join("");
       } catch (err) {
-        box.innerHTML = `<div style="color:#fca5a5;font-size:13px;">Không tải được BXH: ${err.message}</div>`;
+        box.innerHTML = `<div style="color:#fca5a5;font-size:13px;">Không tải được BXH: ${escHtml(err.message)}</div>`;
       }
     }
 
@@ -550,7 +567,7 @@
       if (!el) return;
       if (!msg) {
         el.style.display = "none";
-        el.innerHTML = "";
+        el.textContent = "";
         return;
       }
       el.textContent = msg;
@@ -663,7 +680,7 @@
         updateCtvStockUI();
         renderAdminSelect();
       } catch (err) {
-        $("productList").innerHTML = `<div style="grid-column:1/-1;color:#fca5a5;font-size:13px;">Lỗi tải gói hàng: ${err.message}</div>`;
+        $("productList").innerHTML = `<div style="grid-column:1/-1;color:#fca5a5;font-size:13px;">Lỗi tải gói hàng: ${escHtml(err.message)}</div>`;
       }
     }
 
@@ -678,8 +695,8 @@
         const stock = allAvailableKeys.filter(k => k.productId === prod.id && k.type !== "CTV").length;
         const sel = prod.id === selectedProductId ? "selected" : "";
         return `
-          <div class="pkg-item ${sel}" data-id="${prod.id}">
-            <div class="pkg-name">${prod.name}</div>
+          <div class="pkg-item ${sel}" data-id="${escHtml(prod.id)}">
+            <div class="pkg-name">${escHtml(prod.name)}</div>
             <div class="pkg-price">${fmtMoney(prod.price)}</div>
             <div class="pkg-stock">Kho: ${stock} key</div>
           </div>
@@ -854,34 +871,31 @@
         const timeStr = formatDateTime(o.createdAt);
         const keysArr = Array.isArray(o.keys) ? o.keys : [];
         for (const code of keysArr) {
-          individualCards.push({
-            productName: o.productName || "Key",
-            timeStr,
-            code
-          });
+          individualCards.push({ productName: o.productName || "Key", timeStr, code });
         }
       }
 
       $("myKeysList").innerHTML = individualCards.map((item, idx) => `
         <div class="key-card">
           <div class="key-meta">
-            <strong>${item.productName} (x1)</strong>
+            <strong>${escHtml(item.productName)} (x1)</strong>
             <span class="c-green" style="font-weight:700;font-size:12px;">Khả dụng</span>
           </div>
-          <div class="key-time">${item.timeStr}</div>
-          <div class="key-box-dashed">${item.code}</div>
-          <button type="button" class="btn-copy-full" data-copy="${item.code.replace(/"/g, "&quot;")}" id="copyCardBtn_${idx}">📋 Copy Key</button>
+          <div class="key-time">${escHtml(item.timeStr)}</div>
+          <div class="key-box-dashed">${escHtml(item.code)}</div>
+          <button type="button" class="btn-copy-full" id="copyCardBtn_${idx}">📋 Copy Key</button>
         </div>
       `).join("");
 
-      $("myKeysList").querySelectorAll(".btn-copy-full").forEach(btn => {
-        btn.onclick = () => copyKeyText(btn.dataset.copy, btn, "📋 Copy Key");
+      $("myKeysList").querySelectorAll(".btn-copy-full").forEach((btn, idx) => {
+        const code = individualCards[idx]?.code || "";
+        btn.onclick = () => copyKeyText(code, btn, "📋 Copy Key");
       });
 
       $("historyList").innerHTML = list.map(o => `
         <div class="key-card">
-          <div>Mua <strong>${o.quantity}x ${o.productName}</strong></div>
-          <div style="color:var(--muted);margin-top:4px;">${formatDateTime(o.createdAt)} • Tổng trừ: ${fmtMoney(o.totalPrice)}</div>
+          <div>Mua <strong>${Number(o.quantity || 0)}x ${escHtml(o.productName)}</strong></div>
+          <div style="color:var(--muted);margin-top:4px;">${escHtml(formatDateTime(o.createdAt))} • Tổng trừ: ${fmtMoney(o.totalPrice)}</div>
         </div>
       `).join("");
     }
@@ -889,7 +903,7 @@
     function renderAdminSelect() {
       const sel = $("admKeyTarget");
       sel.innerHTML = `<option value="CTV">Kho Key CTV (500đ/key)</option>` +
-        productsCache.map(p => `<option value="${p.id}">${p.name} (${fmtMoney(p.price)})</option>`).join("");
+        productsCache.map(p => `<option value="${escHtml(p.id)}">${escHtml(p.name)} (${fmtMoney(p.price)})</option>`).join("");
     }
 
     document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -924,6 +938,45 @@
     $("btnOpenDeposit").onclick = () => $("depositModal").classList.remove("hidden");
     $("btnCloseDeposit").onclick = () => $("depositModal").classList.add("hidden");
     $("btnCloseAuth").onclick = () => $("authModal").classList.add("hidden");
+
+    $("btnOpenChangePass").onclick = () => {
+      showAlert("changePassErrorBox", "");
+      showAlert("changePassSuccessBox", "");
+      $("oldPasswordInput").value = "";
+      $("newPasswordInput").value = "";
+      $("confirmPasswordInput").value = "";
+      $("changePassModal").classList.remove("hidden");
+    };
+    $("btnCloseChangePass").onclick = () => $("changePassModal").classList.add("hidden");
+
+    $("btnSubmitChangePass").onclick = async () => {
+      showAlert("changePassErrorBox", "");
+      showAlert("changePassSuccessBox", "");
+      if (!currentUser) return;
+      const oldPass = $("oldPasswordInput").value;
+      const newPass = $("newPasswordInput").value;
+      const confirmPass = $("confirmPasswordInput").value;
+      if (!oldPass || !newPass) {
+        showAlert("changePassErrorBox", "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới.");
+        return;
+      }
+      if (newPass.length < 6) {
+        showAlert("changePassErrorBox", "Mật khẩu mới phải có ít nhất 6 ký tự.");
+        return;
+      }
+      if (newPass !== confirmPass) {
+        showAlert("changePassErrorBox", "Nhập lại mật khẩu mới không khớp.");
+        return;
+      }
+      try {
+        const cred = EmailAuthProvider.credential(currentUser.email, oldPass);
+        await reauthenticateWithCredential(currentUser, cred);
+        await updatePassword(currentUser, newPass);
+        showAlert("changePassSuccessBox", "Đổi mật khẩu thành công.");
+      } catch (err) {
+        showAlert("changePassErrorBox", `Lỗi đổi mật khẩu: ${err.message}`);
+      }
+    };
 
     $("btnAuthAction").onclick = async () => {
       if (currentUser) { await signOut(auth); return; }
@@ -961,14 +1014,21 @@
       const target = $("admKeyTarget").value;
       const lines = $("admKeysTextarea").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       if (!lines.length) return;
-      for (const code of lines) {
-        await addDoc(collection(db, COL.keys), {
-          code,
-          type: target === "CTV" ? "CTV" : "NORMAL",
-          productId: target === "CTV" ? "CTV" : target,
-          status: "available",
-          createdAt: serverTimestamp()
-        });
+      const CHUNK = 450;
+      for (let i = 0; i < lines.length; i += CHUNK) {
+        const batch = writeBatch(db);
+        const slice = lines.slice(i, i + CHUNK);
+        for (const code of slice) {
+          const ref = doc(collection(db, COL.keys));
+          batch.set(ref, {
+            code,
+            type: target === "CTV" ? "CTV" : "NORMAL",
+            productId: target === "CTV" ? "CTV" : target,
+            status: "available",
+            createdAt: serverTimestamp()
+          });
+        }
+        await batch.commit();
       }
       $("admKeysTextarea").value = "";
       showAlert("admMsgBox", `Đã nạp ${lines.length} key vào kho.`);
@@ -995,12 +1055,57 @@
         payload.totalDeposit = Number(u.totalDeposit || 0) + delta;
       }
       await updateDoc(d.ref, payload);
+      await addDoc(collection(db, COL.logs), {
+        type: delta > 0 ? "admin_add" : "admin_sub",
+        targetUid: d.id,
+        targetUsername: targetUser,
+        delta,
+        balanceAfter: nextBalance,
+        byUid: currentUser.uid,
+        byUsername: currentProfile?.username || ROOT_ADMIN,
+        weekKey: curWeek,
+        createdAt: serverTimestamp()
+      });
       if (currentUser && d.id === currentUser.uid) {
         currentProfile = await ensureUserProfile(currentUser);
         renderStats();
       }
       await loadWeeklyBalanceBxh();
       showAlert("admMsgBox", `Đã cập nhật ${fmtMoney(delta)} cho ${targetUser} (tuần ${curWeek}).`);
+    };
+
+    $("btnAdmClearBalance").onclick = async () => {
+      const targetUser = $("admTargetUser").value.trim().toLowerCase();
+      if (!targetUser) { showAlert("admMsgBox", "Nhập username cần xoá số dư."); return; }
+      const q = query(collection(db, COL.users), where("username", "==", targetUser));
+      const snap = await getDocs(q);
+      if (snap.empty) { showAlert("admMsgBox", "Không tìm thấy user."); return; }
+      const d = snap.docs[0];
+      const u = d.data();
+      const prevBalance = Number(u.balance || 0);
+      const curWeek = getVnWeekKey();
+      await updateDoc(d.ref, {
+        balance: 0,
+        balanceWeekKey: curWeek,
+        weeklyStartBalance: 0
+      });
+      await addDoc(collection(db, COL.logs), {
+        type: "clear_balance",
+        targetUid: d.id,
+        targetUsername: targetUser,
+        delta: -prevBalance,
+        balanceAfter: 0,
+        byUid: currentUser.uid,
+        byUsername: currentProfile?.username || ROOT_ADMIN,
+        weekKey: curWeek,
+        createdAt: serverTimestamp()
+      });
+      if (currentUser && d.id === currentUser.uid) {
+        currentProfile = await ensureUserProfile(currentUser);
+        renderStats();
+      }
+      await loadWeeklyBalanceBxh();
+      showAlert("admMsgBox", `Đã xoá số dư của ${targetUser} (trước đó: ${fmtMoney(prevBalance)}).`);
     };
 
     $("btnAdmToggleCtv").onclick = async () => {
@@ -1021,6 +1126,7 @@
 
     onAuthStateChanged(auth, async (user) => {
       currentUser = user;
+      $("btnOpenChangePass").classList.toggle("hidden", !user);
       if (!user) {
         currentProfile = null;
         $("topUsername").textContent = "Chưa đăng nhập";
